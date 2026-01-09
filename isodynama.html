@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <title>Το Παιχνίδι της Διαφορετικότητας</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #f0f4f8; margin: 0; display: flex; flex-direction: column; align-items: center; }
+        
+        #intro-screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(rgba(0,0,0,0.2), rgba(0,0,0,0.2)), url('dielkistinda.png');
+            background-size: cover; background-position: center;
+            display: flex; align-items: center; justify-content: center; z-index: 3000;
+        }
+
+        #setup-box { 
+            background: rgba(0,0,0,0.5); 
+            padding: 40px; 
+            border-radius: 30px; 
+            backdrop-filter: blur(10px); 
+            color: white; 
+            text-align: center; 
+            max-width: 600px;
+            border: 1px solid rgba(255,255,255,0.3);
+            box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+        }
+
+        input { border-radius: 10px; border: none; padding: 12px; font-size: 1.1rem; margin: 10px; width: 220px; text-align: center; }
+        
+        #game-container { display: none; padding: 20px; flex-direction: column; align-items: center; width: 100%; }
+        
+        #stats-bar { 
+            width: 780px; display: flex; justify-content: space-between; align-items: center; 
+            font-size: 1.2rem; margin-bottom: 20px; background: white; padding: 15px 25px; 
+            border-radius: 20px; box-shadow: 0 5px 15px rgba(0,0,0,0.1); font-weight: bold; 
+        }
+        
+        #error-bar-container { width: 180px; height: 18px; background: #edf2f7; border-radius: 10px; border: 2px solid #cbd5e0; overflow: hidden; }
+        #error-fill { width: 0%; height: 100%; background: #e53e3e; transition: width 0.3s; }
+
+        #game-board { display: grid; grid-template-columns: repeat(5, 130px); grid-gap: 15px; }
+        .cell { width: 130px; height: 130px; border: 2px solid #cbd5e0; border-radius: 18px; background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.3s; position: relative; }
+        .header-cell { font-size: 26px; font-weight: bold; color: white; border: none; }
+        
+        .selected { outline: 6px solid #2d3748; transform: scale(1.05); z-index: 10; }
+        .matched { cursor: default; border: 3px solid #4a5568; }
+
+        #overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); color: white; justify-content: center; align-items: center; text-align: center; z-index: 4000; padding: 40px; }
+        button { padding: 15px 45px; font-size: 1.2rem; border-radius: 50px; border: none; background: #27ae60; color: white; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        button:hover { background: #2ecc71; transform: scale(1.05); }
+    </style>
+</head>
+<body>
+
+    <div id="intro-screen">
+        <div id="setup-box">
+            <h1>Το Παιχνίδι της Διαφορετικότητας</h1>
+            <p id="intro-text" style="font-size: 1.1rem; line-height: 1.5; margin-bottom: 25px;">
+                Στον κόσμο των κλασμάτων, η ισορροπία έρχεται όταν όλοι έχουν την ίδια αξία, παρόλο που φαίνονται διαφορετικοί. Όπως ακριβώς στην εικόνα που βλέπεις, η δύναμη βρίσκεται στην ενότητα της ομάδας!
+            </p>
+            <input type="text" id="user-name" placeholder="Το όνομά σου">
+            <div style="margin: 20px 0;">
+                <label style="display:block; margin-bottom:10px;">Χρόνος Παιχνιδιού (0-5 λεπτά):</label>
+                <input type="number" id="time-limit" min="0" max="5" value="0" style="width: 80px;">
+            </div>
+            <button onclick="preStart()">Έναρξη Παιχνιδιού 🔊</button>
+        </div>
+    </div>
+
+    <div id="game-container">
+        <div id="stats-bar">
+            <div id="display-name"></div>
+            <div style="display:flex; align-items:center; gap:12px;">
+                <span>Προσοχή:</span>
+                <div id="error-bar-container"><div id="error-fill"></div></div>
+            </div>
+            <div id="timer-display" style="color: #e74c3c;">Χρόνος: --</div>
+        </div>
+        <div id="game-board"></div>
+    </div>
+
+    <div id="overlay">
+        <div>
+            <h1 id="final-title">🌈 Συγχαρητήρια!</h1>
+            <p id="final-msg" style="font-size: 1.6rem; max-width: 800px; line-height: 1.7; margin: 30px auto;"></p>
+            <button onclick="location.reload()">Παίξε ξανά</button>
+        </div>
+    </div>
+
+    <script>
+        const configs = [
+            { label: "2/4", num: 2, den: 4, val: 0.5, color: "#e74c3c" },
+            { label: "2/8", num: 2, den: 8, val: 0.25, color: "#3498db" },
+            { label: "6/8", num: 6, den: 8, val: 0.75, color: "#2ecc71" },
+            { label: "2/5", num: 2, den: 5, val: 0.4, color: "#f1c40f" },
+            { label: "3/5", num: 3, den: 5, val: 0.6, color: "#9b59b6" }
+        ];
+
+        let userName = "";
+        let timeLeft = 0;
+        let timer;
+        let currentTarget = null;
+        let matches = 0;
+        let errors = 0;
+        const maxErrors = 5;
+
+        function formatVocative(name) {
+            if (!name) return "Φίλε";
+            let n = name.trim();
+            if (n.toLowerCase() === "κωνσταντίνος" || n.toLowerCase() === "κωσταντίνος") return "Κωνσταντίνε";
+            return (n.endsWith('ς') || n.endsWith('Σ')) ? n.slice(0, -1) : n;
+        }
+
+        function speak(text, cb) {
+            window.speechSynthesis.cancel();
+            const m = new SpeechSynthesisUtterance(text);
+            m.lang = 'el-GR'; m.onend = cb;
+            window.speechSynthesis.speak(m);
+        }
+
+        function preStart() {
+            userName = formatVocative(document.getElementById('user-name').value);
+            timeLeft = parseInt(document.getElementById('time-limit').value) * 60;
+            
+            const msg = `Γεια σου ${userName}! Στον κόσμο των κλασμάτων, όπως και στην εικόνα που βλέπεις, η ισορροπία έρχεται όταν όλοι έχουν την ίδια αξία, παρόλο που είναι διαφορετικοί. Διάλεξε ένα κλάσμα και βρες τα σχήματα που του ταιριάζουν!`;
+            
+            speak(msg, () => {
+                document.getElementById('intro-screen').style.display = 'none';
+                document.getElementById('game-container').style.display = 'flex';
+                document.getElementById('display-name').innerText = "Παίκτης: " + userName;
+                if (timeLeft > 0) startTimer();
+                initBoard();
+            });
+        }
+
+        function initBoard() {
+            const board = document.getElementById('game-board');
+            configs.forEach(c => {
+                const d = document.createElement('div');
+                d.className = 'cell header-cell';
+                d.style.backgroundColor = c.color;
+                d.innerText = c.label;
+                d.onclick = () => {
+                    document.querySelectorAll('.header-cell').forEach(el => el.classList.remove('selected'));
+                    d.classList.add('selected');
+                    currentTarget = c;
+                };
+                board.appendChild(d);
+            });
+
+            let items = [];
+            const types = ["pie", "grid", "dots", "hexas"];
+            configs.forEach(c => types.forEach(t => items.push({config: c, type: t})));
+            items.sort(() => Math.random() - 0.5);
+
+            items.forEach((item, i) => {
+                const d = document.createElement('div');
+                d.className = 'cell shape-box';
+                d.id = "s-" + i;
+                d.dataset.val = item.config.val;
+                d.innerHTML = drawExactSVG(item.type, item.config.num, item.config.den);
+                
+                d.onclick = function() {
+                    if (!currentTarget) {
+                        speak("Διάλεξε πρώτα ένα κλάσμα από την πάνω σειρά!");
+                        return;
+                    }
+                    if (Math.abs(parseFloat(this.dataset.val) - currentTarget.val) < 0.01) {
+                        if (!this.classList.contains('matched')) {
+                            this.style.backgroundColor = currentTarget.color;
+                            this.classList.add('matched');
+                            matches++;
+                            if (matches === 20) finish();
+                        }
+                    } else {
+                        handleError();
+                    }
+                };
+                board.appendChild(d);
+            });
+        }
+
+        function drawExactSVG(type, num, den) {
+            let svg = `<svg width="90" height="90" viewBox="0 0 100 100" style="pointer-events: none;">`;
+            if (type === "pie") {
+                for(let i=0; i<den; i++) {
+                    const a1 = (i*360/den)-90, a2 = ((i+1)*360/den)-90;
+                    const x1 = 50+40*Math.cos(a1*Math.PI/180), y1 = 50+40*Math.sin(a1*Math.PI/180);
+                    const x2 = 50+40*Math.cos(a2*Math.PI/180), y2 = 50+40*Math.sin(a2*Math.PI/180);
+                    svg += `<path d="M50,50 L${x1},${y1} A40,40 0 0,1 ${x2},${y2} Z" fill="${i<num?"#cbd5e0":"none"}" stroke="#333" stroke-width="1.5"/>`;
+                }
+            } else if (type === "grid") {
+                let cols = (den % 4 === 0) ? 4 : (den % 5 === 0) ? 5 : (den % 3 === 0) ? 3 : den;
+                let rows = Math.ceil(den / cols);
+                let size = 80 / Math.max(cols, rows);
+                for(let i=0; i<den; i++) {
+                    svg += `<rect x="${10+(i%cols)*size}" y="${10+Math.floor(i/cols)*size}" width="${size}" height="${size}" fill="${i<num?"#cbd5e0":"none"}" stroke="#333" stroke-width="1.5"/>`;
+                }
+            } else if (type === "dots") {
+                for(let i=0; i<den; i++) {
+                    let cx = (den <= 5) ? 20 + i*15 : 20 + (i%5)*15;
+                    let cy = (den <= 5) ? 50 : 35 + Math.floor(i/5)*30;
+                    svg += `<circle cx="${cx}" cy="${cy}" r="6" fill="${i<num?"#cbd5e0":"none"}" stroke="#333" stroke-width="1.5"/>`;
+                }
+            } else {
+                for(let i=0; i<den; i++) {
+                    let cx = (den <= 5) ? 20 + i*15 : 20 + (i%5)*15;
+                    let cy = (den <= 5) ? 50 : 35 + Math.floor(i/5)*30;
+                    svg += `<path d="M${cx},${cy-8} L${cx+6.9},${cy-4} L${cx+6.9},${cy+4} L${cx},${cy+8} L${cx-6.9},${cy+4} L${cx-6.9},${cy-4} Z" fill="${i<num?"#cbd5e0":"none"}" stroke="#333" stroke-width="1.5"/>`;
+                }
+            }
+            return svg + `</svg>`;
+        }
+
+        function handleError() {
+            errors++;
+            document.getElementById('error-fill').style.width = (errors / maxErrors) * 100 + "%";
+            if (errors >= maxErrors) {
+                clearInterval(timer);
+                document.getElementById('overlay').style.display = 'flex';
+                document.getElementById('final-title').innerText = "Προσοχή!";
+                document.getElementById('final-msg').innerText = "Χρειάζεται λίγη περισσότερη συγκέντρωση στην αξία των κλασμάτων. Δοκίμασε ξανά!";
+                speak("Έκανες αρκετά λάθη. Προσπάθησε πάλι με περισσότερη προσοχή.");
+            }
+        }
+
+        function startTimer() {
+            timer = setInterval(() => {
+                timeLeft--;
+                let m = Math.floor(timeLeft/60), s = timeLeft%60;
+                document.getElementById('timer-display').innerText = `Χρόνος: ${m}:${s<10?'0':''}${s}`;
+                if (timeLeft <= 0) { clearInterval(timer); document.getElementById('overlay').style.display = 'flex'; }
+            }, 1000);
+        }
+
+        function finish() {
+            clearInterval(timer);
+            const m = `Συγχαρητήρια ${userName}! Κάθε σχήμα που βρήκες έχει την ίδια αξία με το κλάσμα-στόχο, παρόλο που φαίνεται διαφορετικό. Όπως ακριβώς στην εικόνα: Είμαστε όλοι διαφορετικοί, αλλά έχουμε ακριβώς την ίδια αξία στη ζωή!`;
+            document.getElementById('final-msg').innerText = m;
+            document.getElementById('overlay').style.display = 'flex';
+            speak(m);
+        }
+    </script>
+</body>
+</html>
